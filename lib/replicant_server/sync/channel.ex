@@ -11,9 +11,7 @@ defmodule ReplicantServer.Sync.Channel do
   @protocol_version 2
 
   @impl true
-  def join(_topic, _params, %{assigns: %{refusal: code}}), do: {:error, Envelope.error(code)}
-
-  def join("sync:v2", params, socket) do
+  def join("sync:v2", params, %{assigns: %{protocol_version: @protocol_version}} = socket) do
     case authenticate(params) do
       {:ok, user_id} ->
         {:ok, %{user_id: user_id, protocol_version: @protocol_version},
@@ -24,6 +22,9 @@ defmodule ReplicantServer.Sync.Channel do
         {:error, Envelope.error(code, extra)}
     end
   end
+
+  # Another protocol version or topic: the client is told to update, which every v2 client treats as fatal.
+  def join(_topic, _params, _socket), do: {:error, Envelope.error("update_required")}
 
   @impl true
   def handle_in("get_changes_since", params, socket) do

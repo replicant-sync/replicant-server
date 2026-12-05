@@ -2,7 +2,7 @@ defmodule ReplicantServer.Sync.ChannelTest do
   use ReplicantServer.Sync.ChannelCase
 
   alias ReplicantServer.Documents
-  alias ReplicantServer.Sync.{Channel, RefusalChannel, Socket}
+  alias ReplicantServer.Sync.{Channel, Socket}
 
   setup do
     %{ctx: mint_user("channel@example.com")}
@@ -34,27 +34,32 @@ defmodule ReplicantServer.Sync.ChannelTest do
       assert {:error, :update_required} = connect(Socket, %{"protocol_version" => "not-a-number"})
     end
 
-    test "another version from 2 on connects, marked for refusal at join" do
+    test "another version from 2 on connects with that version" do
       assert {:ok, socket} = connect(Socket, %{"protocol_version" => "3"})
       assert socket.assigns.protocol_version == 3
-      assert socket.assigns.refusal == "update_required"
     end
 
-    test "sync:v2 routes to the sync channel, every other sync topic to the refusal channel" do
+    test "every sync topic routes to the sync channel" do
       assert {Channel, _opts} = Socket.__channel__("sync:v2")
-      assert {RefusalChannel, _opts} = Socket.__channel__("sync:v3")
-      assert {RefusalChannel, _opts} = Socket.__channel__("sync:user:abc")
+      assert {Channel, _opts} = Socket.__channel__("sync:v3")
+      assert {Channel, _opts} = Socket.__channel__("sync:user:abc")
       assert Socket.__channel__("other:v2") == nil
     end
 
     test "a client on another version is refused at join with a fatal update_required" do
       {:ok, socket} = connect(Socket, %{"protocol_version" => "3"})
 
-      assert {:error, %{code: "update_required", is_fatal: true}} =
-               subscribe_and_join(socket, RefusalChannel, "sync:v3", %{})
+      for topic <- ["sync:v3", "sync:v2"] do
+        assert {:error, %{code: "update_required", is_fatal: true}} =
+                 subscribe_and_join(socket, Channel, topic, %{})
+      end
+    end
+
+    test "a current client joining another sync topic is refused with update_required", %{ctx: ctx} do
+      {:ok, socket} = connect(Socket, %{"protocol_version" => "2"})
 
       assert {:error, %{code: "update_required", is_fatal: true}} =
-               subscribe_and_join(socket, Channel, "sync:v2", %{})
+               subscribe_and_join(socket, Channel, "sync:user:abc", auth_params(ctx))
     end
 
     test "a refused connect over the real websocket transport path returns HTTP 426" do
