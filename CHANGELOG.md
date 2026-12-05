@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.2
+
+### Changed
+
+- A client on protocol version 2 or later that isn't the server's version now connects and is refused at channel join with the fatal `update_required`, instead of HTTP 426 at the websocket upgrade. Browsers can't read the status of a refused upgrade, so an outdated browser client retried forever; every v2 client already stops on a join refused with `update_required`. Every `sync:*` topic now routes to `Sync.Channel`, which only accepts `sync:v2` at the server's version. Clients below version 2 still get HTTP 426.
+
 ## 0.5.1
 
 ### Changed
