@@ -1,13 +1,21 @@
 defmodule ReplicantServer.Sync.Socket do
-  @moduledoc "Protocol v2 sync socket: version-checked at connect, one channel topic (`sync:v2`)."
+  @moduledoc """
+  Protocol v2 sync socket: version-checked at connect, one channel topic (`sync:v2`).
+
+  A client on another protocol version (2 or later) connects and is refused at join with `update_required`,
+  because a browser can't read the status of a refused websocket upgrade. Older clients get HTTP 426 at connect.
+  """
 
   use Phoenix.Socket
 
   alias ReplicantServer.Sync.Envelope
 
   channel "sync:v2", ReplicantServer.Sync.Channel
+  channel "sync:*", ReplicantServer.Sync.RefusalChannel
 
   @protocol_version 2
+  # The first protocol version whose clients treat a join refused with update_required as fatal.
+  @join_refusal_since 2
 
   @impl true
   def connect(%{"protocol_version" => version} = params, socket, _connect_info) do
@@ -18,6 +26,9 @@ defmodule ReplicantServer.Sync.Socket do
            protocol_version: @protocol_version,
            client_id: cast_uuid(params["client_id"])
          )}
+
+      other when is_integer(other) and other >= @join_refusal_since ->
+        {:ok, assign(socket, protocol_version: other, refusal: "update_required")}
 
       _other ->
         {:error, :update_required}

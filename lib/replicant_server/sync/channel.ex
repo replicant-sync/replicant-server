@@ -11,6 +11,8 @@ defmodule ReplicantServer.Sync.Channel do
   @protocol_version 2
 
   @impl true
+  def join(_topic, _params, %{assigns: %{refusal: code}}), do: {:error, Envelope.error(code)}
+
   def join("sync:v2", params, socket) do
     case authenticate(params) do
       {:ok, user_id} ->
