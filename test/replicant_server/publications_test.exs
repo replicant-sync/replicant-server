@@ -278,6 +278,8 @@ defmodule ReplicantServer.PublicationsTest do
     assert copy.content == pub.content
     assert copy.provenance["source_author_id"] == user.id
     assert copy.provenance["copied_from"] == pub.id
+    assert copy.author_name == Accounts.display_name(other)
+    assert copy.author_name != pub.author_name
   end
 
   test "copy_to_user refuses a publication the user cannot read", %{

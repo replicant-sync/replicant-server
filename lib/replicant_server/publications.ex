@@ -156,11 +156,12 @@ defmodule ReplicantServer.Publications do
 
   @doc """
   Copies a live publication the user can read into a new editable document in
-  their own scope, linked to the publication through `derived_from`.
+  their own scope, linked to the publication through `derived_from`. It only
+  reads the publication, so it takes no lock on it.
   """
   def copy_to_user(user_id, publication_id) do
     Documents.run_write(fn ->
-      case Documents.lock_document(publication_id) do
+      case Documents.get_document(publication_id) do
         %Document{read_only: true, deleted_at: nil} = pub ->
           if Scopes.readable_publication?(pub.id, user_id) do
             Documents.do_create(
@@ -168,7 +169,6 @@ defmodule ReplicantServer.Publications do
               %{
                 id: Ecto.UUID.generate(),
                 content: pub.content,
-                author_name: pub.author_name,
                 derived_from: pub.id,
                 provenance: %{"copied_from" => pub.id, "source_author_id" => pub.author_id}
               },
