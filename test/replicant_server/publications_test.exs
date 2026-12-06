@@ -3,6 +3,7 @@ defmodule ReplicantServer.PublicationsTest do
 
   alias ReplicantServer.{Accounts, Collections, Documents, Publications}
   alias ReplicantServer.Collections.CollectionMember
+  alias ReplicantServer.Documents.Document
   alias ReplicantServer.Feed.ChangeEvent
 
   setup do
@@ -140,6 +141,26 @@ defmodule ReplicantServer.PublicationsTest do
     assert live.id == pub.id
     assert is_nil(live.frozen_at)
     assert live.content["title"] == "New"
+  end
+
+  test "publish_update refuses a frozen follower and leaves its content", %{
+    user: user,
+    source: source
+  } do
+    {:ok, pub} = Publications.follow(user.id, source.id)
+    {:ok, frozen} = Publications.freeze(user.id, pub.id)
+    {:ok, _} = Documents.replace_content(source, %{"title" => "Final"})
+
+    assert Publications.publish_update(user.id, pub.id) == {:error, :not_found}
+    assert Repo.get(Document, pub.id).content == frozen.content
+  end
+
+  test "publish_update refuses a live follower", %{user: user, source: source} do
+    {:ok, pub} = Publications.follow(user.id, source.id)
+    {:ok, _} = Documents.replace_content(source, %{"title" => "Final"})
+
+    assert Publications.publish_update(user.id, pub.id) == {:error, :not_found}
+    assert Repo.get(Document, pub.id).content == pub.content
   end
 
   test "freeze by someone else is forbidden", %{user: user, other: other, source: source} do

@@ -58,6 +58,7 @@ defmodule ReplicantServer.Publications do
   def publish_update(user_id, publication_id) do
     Documents.run_write(fn ->
       with {:ok, pub} <- lock_own_publication(user_id, publication_id),
+           {:ok, pub} <- not_follower(pub),
            {:ok, source} <- live_source(pub, user_id) do
         Documents.write_content(pub, source.content, %{}, %{source_revision: source.seq})
       end
@@ -138,6 +139,10 @@ defmodule ReplicantServer.Publications do
       _ -> {:error, :not_found}
     end
   end
+
+  # Followers change only through follow/freeze and their source's writes.
+  defp not_follower(%Document{follows_source: true}), do: {:error, :not_found}
+  defp not_follower(pub), do: {:ok, pub}
 
   defp lock_follower(source_id) do
     Repo.one(
