@@ -128,6 +128,7 @@ defmodule ReplicantServer.Documents do
       size_bytes: compute_size(content)
     })
     |> Ecto.Changeset.put_change(:seq, seq)
+    |> Ecto.Changeset.put_change(:derived_from, attrs[:derived_from])
     |> Repo.insert()
     |> case do
       {:ok, doc} -> {:ok, doc, events}

@@ -5,7 +5,7 @@ defmodule ReplicantServer.Publications do
   """
 
   import Ecto.Query
-  alias ReplicantServer.{Collections, Documents, Repo}
+  alias ReplicantServer.{Collections, Documents, Repo, Scopes}
   alias ReplicantServer.Documents.Document
 
   def create_curated(attrs) do
@@ -150,6 +150,36 @@ defmodule ReplicantServer.Publications do
     Documents.run_write(fn ->
       with {:ok, pub} <- lock_own_publication(user_id, publication_id) do
         Documents.soft_delete(pub, %{})
+      end
+    end)
+  end
+
+  @doc """
+  Copies a live publication the user can read into a new editable document in
+  their own scope, linked to the publication through `derived_from`.
+  """
+  def copy_to_user(user_id, publication_id) do
+    Documents.run_write(fn ->
+      case Documents.lock_document(publication_id) do
+        %Document{read_only: true, deleted_at: nil} = pub ->
+          if Scopes.readable_publication?(pub.id, user_id) do
+            Documents.do_create(
+              user_id,
+              %{
+                id: Ecto.UUID.generate(),
+                content: pub.content,
+                author_name: pub.author_name,
+                derived_from: pub.id,
+                provenance: %{"copied_from" => pub.id, "source_author_id" => pub.author_id}
+              },
+              %{}
+            )
+          else
+            {:error, :not_found}
+          end
+
+        _ ->
+          {:error, :not_found}
       end
     end)
   end

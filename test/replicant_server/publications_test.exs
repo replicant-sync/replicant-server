@@ -264,4 +264,28 @@ defmodule ReplicantServer.PublicationsTest do
 
     assert Documents.get_document(pub.id).content == pub.content
   end
+
+  test "copy_to_user makes an editable copy linked to the publication", %{
+    user: user,
+    other: other,
+    source: source
+  } do
+    {:ok, pub} = Publications.follow(user.id, source.id)
+    {:ok, _} = Collections.ensure_private("added:" <> other.id, other.id)
+    {:ok, _} = Collections.add("added:" <> other.id, pub.id)
+    assert {:ok, copy} = Publications.copy_to_user(other.id, pub.id)
+    assert {copy.user_id, copy.read_only, copy.derived_from} == {other.id, false, pub.id}
+    assert copy.content == pub.content
+    assert copy.provenance["source_author_id"] == user.id
+    assert copy.provenance["copied_from"] == pub.id
+  end
+
+  test "copy_to_user refuses a publication the user cannot read", %{
+    user: user,
+    other: other,
+    source: source
+  } do
+    {:ok, pub} = Publications.follow(user.id, source.id)
+    assert Publications.copy_to_user(other.id, pub.id) == {:error, :not_found}
+  end
 end
