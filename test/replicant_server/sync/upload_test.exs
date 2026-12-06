@@ -2,7 +2,7 @@ defmodule ReplicantServer.Sync.UploadTest do
   use ReplicantServer.DataCase
 
   alias Ecto.Adapters.SQL.Sandbox
-  alias ReplicantServer.{Accounts, Documents}
+  alias ReplicantServer.{Accounts, Collections, Documents, Feed, Publications}
   alias ReplicantServer.Accounts.User
   alias ReplicantServer.Documents.Document
   alias ReplicantServer.Feed.{ChangeEvent, UploadResult}
@@ -141,6 +141,32 @@ defmodule ReplicantServer.Sync.UploadTest do
       {:ok, again} = Upload.run(user.id, @client_id, p)
       assert json(again) == json(first)
       assert length(events(doc.doc_id)) == 2
+    end
+
+    test "an update to a followed source writes its publication once, even when retried", %{
+      user: user
+    } do
+      doc = create(user)
+      {:ok, pub} = Publications.follow(user.id, doc.doc_id)
+      {:ok, _} = Collections.ensure_private("added:" <> user.id, user.id)
+      {:ok, _} = Collections.add("added:" <> user.id, pub.id)
+      Phoenix.PubSub.subscribe(ReplicantServer.PubSub, Feed.topic("collection:added:" <> user.id))
+
+      p =
+        params("update", doc.doc_id, %{"base_hash" => doc.hash, "payload" => title_patch("Once")})
+
+      {:ok, _} = Upload.run(user.id, @client_id, p)
+      {:ok, _} = Upload.run(user.id, @client_id, p)
+
+      pub_id = pub.id
+
+      assert_receive {:feed_change, %{doc_id: ^pub_id, kind: "upsert"},
+                      %Document{id: ^pub_id, content: %{"title" => "Once"}}}
+
+      refute_receive {:feed_change, %{doc_id: ^pub_id}, _}
+      # One upsert from joining the collection, one from the update.
+      assert [%{kind: "upsert"}, %{kind: "upsert", hash: hash}] = events(pub.id)
+      assert hash == Documents.compute_hash(%{"title" => "Once"})
     end
 
     test "the same upload_id on a different base is processed, not answered from storage", %{

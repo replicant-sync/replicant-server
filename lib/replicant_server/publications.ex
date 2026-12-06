@@ -120,6 +120,28 @@ defmodule ReplicantServer.Publications do
 
   def do_freeze(%Document{} = pub), do: {:ok, pub, []}
 
+  @doc false
+  def do_update_followers(%Document{} = source) do
+    with_live_follower(source, fn pub ->
+      Documents.write_content(pub, source.content, %{}, %{source_revision: source.seq})
+    end)
+  end
+
+  @doc false
+  def do_freeze_followers(%Document{} = source), do: with_live_follower(source, &do_freeze/1)
+
+  # Needs the source row locked first; the follower's events carry the follower.
+  defp with_live_follower(source, write) do
+    case lock_follower(source.id) do
+      %Document{frozen_at: nil} = pub ->
+        {:ok, updated, events} = write.(pub)
+        Enum.map(events, &%{&1 | doc: updated})
+
+      _ ->
+        []
+    end
+  end
+
   @doc """
   Soft-deletes a publication the caller authored. Emits a delete in every
   collection scope it belongs to and drops its collection memberships.

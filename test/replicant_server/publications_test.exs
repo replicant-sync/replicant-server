@@ -1,7 +1,7 @@
 defmodule ReplicantServer.PublicationsTest do
   use ReplicantServer.DataCase
 
-  alias ReplicantServer.{Accounts, Collections, Documents, Publications}
+  alias ReplicantServer.{Accounts, Collections, Documents, Feed, Publications}
   alias ReplicantServer.Collections.CollectionMember
   alias ReplicantServer.Documents.Document
   alias ReplicantServer.Feed.ChangeEvent
@@ -166,5 +166,70 @@ defmodule ReplicantServer.PublicationsTest do
   test "freeze by someone else is forbidden", %{user: user, other: other, source: source} do
     {:ok, pub} = Publications.follow(user.id, source.id)
     assert Publications.freeze(other.id, pub.id) == {:error, :forbidden}
+  end
+
+  test "a source update reaches its following publication in the same transaction", %{
+    user: user,
+    other: other,
+    source: source
+  } do
+    {:ok, pub} = Publications.follow(user.id, source.id)
+    {:ok, _} = Collections.ensure_private("added:" <> other.id, other.id)
+    {:ok, _} = Collections.add("added:" <> other.id, pub.id)
+    Phoenix.PubSub.subscribe(ReplicantServer.PubSub, Feed.topic("collection:added:" <> other.id))
+
+    {:ok, updated} =
+      Documents.update_document(
+        user.id,
+        source.id,
+        [%{"op" => "replace", "path" => "/title", "value" => "V2"}],
+        source.content_hash
+      )
+
+    pub_id = pub.id
+
+    assert_receive {:feed_change, %{doc_id: ^pub_id, kind: "upsert"},
+                    %Document{id: ^pub_id, content: %{"title" => "V2"}}}
+
+    assert Documents.get_document(pub.id).source_revision == updated.seq
+  end
+
+  test "a frozen publication ignores source updates", %{user: user, source: source} do
+    {:ok, pub} = Publications.follow(user.id, source.id)
+    {:ok, frozen} = Publications.freeze(user.id, pub.id)
+
+    {:ok, _} =
+      Documents.update_document(
+        user.id,
+        source.id,
+        [%{"op" => "replace", "path" => "/title", "value" => "V2"}],
+        source.content_hash
+      )
+
+    after_update = Documents.get_document(pub.id)
+    assert {after_update.content, after_update.seq} == {frozen.content, frozen.seq}
+  end
+
+  test "deleting the source freezes the publication and keeps it", %{user: user, source: source} do
+    {:ok, pub} = Publications.follow(user.id, source.id)
+    {:ok, _} = Documents.delete_document(user.id, source.id)
+    kept = Documents.get_document(pub.id)
+    assert kept.frozen_at
+    assert is_nil(kept.deleted_at)
+    assert Publications.follow(user.id, source.id) == {:error, :not_found}
+  end
+
+  test "a non-following publication is untouched by source updates", %{user: user, source: source} do
+    {:ok, pub} = Publications.publish(user.id, source.id)
+
+    {:ok, _} =
+      Documents.update_document(
+        user.id,
+        source.id,
+        [%{"op" => "replace", "path" => "/title", "value" => "V2"}],
+        source.content_hash
+      )
+
+    assert Documents.get_document(pub.id).content == pub.content
   end
 end

@@ -176,7 +176,9 @@ defmodule ReplicantServer.Documents do
         {:error, :hash_mismatch, doc}
       else
         with {:ok, content} <- apply_patch(patch, doc.content),
-             do: write_content(doc, content, meta)
+             {:ok, updated, events} <- write_content(doc, content, meta) do
+          {:ok, updated, events ++ Publications.do_update_followers(updated)}
+        end
       end
     end
   end
@@ -185,9 +187,12 @@ defmodule ReplicantServer.Documents do
   def do_delete(user_id, document_id, base_hash, meta) do
     with {:ok, doc} <- lock_writable(user_id, document_id) do
       # A delete made on an older version must not destroy the newer one.
-      if base_hash && doc.content_hash != base_hash,
-        do: {:error, :hash_mismatch, doc},
-        else: soft_delete(doc, meta)
+      if base_hash && doc.content_hash != base_hash do
+        {:error, :hash_mismatch, doc}
+      else
+        {:ok, deleted, events} = soft_delete(doc, meta)
+        {:ok, deleted, events ++ Publications.do_freeze_followers(deleted)}
+      end
     end
   end
 
