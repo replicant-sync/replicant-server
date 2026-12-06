@@ -11,6 +11,19 @@ defmodule ReplicantServer.Collections do
 
   def get_by_name(name), do: Repo.get_by(Collection, name: name)
 
+  @doc "Creates the private collection `name` for `owner_id`, or returns it when that owner already has it."
+  def ensure_private(name, owner_id) do
+    Repo.insert(%Collection{name: name, owner_id: owner_id, access: "private"},
+      on_conflict: :nothing,
+      conflict_target: :name
+    )
+
+    case get_by_name(name) do
+      %Collection{access: "private", owner_id: ^owner_id} = collection -> {:ok, collection}
+      _ -> {:error, :name_taken}
+    end
+  end
+
   def add(name, publication_id) do
     Documents.run_write(fn ->
       case Documents.lock_document(publication_id) do
