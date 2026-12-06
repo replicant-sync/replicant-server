@@ -587,16 +587,28 @@ defmodule ReplicantServer.Documents do
   Replaces a document's content (source or publication) and emits an upsert to
   every scope it belongs to. Content equal to the stored row is a no-op
   returning the stored row. If `document` is no longer the stored version,
-  returns `{:error, :stale, current}` and writes nothing.
+  returns `{:error, :stale, current}` and writes nothing. A source's unfrozen
+  following publication gets the new content too; a following publication
+  itself is refused with `{:error, :not_found}`.
   """
   def replace_content(%Document{} = document, new_content) when is_map(new_content) do
     run_write(fn ->
       case lock_document(document.id) do
+        %Document{follows_source: true} ->
+          {:error, :not_found}
+
         %Document{deleted_at: nil} = locked ->
           cond do
-            json_diff(locked.content, new_content) == [] -> {:unchanged, locked}
-            locked.content_hash != document.content_hash -> {:error, :stale, locked}
-            true -> write_content(locked, new_content, %{})
+            json_diff(locked.content, new_content) == [] ->
+              {:unchanged, locked}
+
+            locked.content_hash != document.content_hash ->
+              {:error, :stale, locked}
+
+            true ->
+              with {:ok, updated, events} <- write_content(locked, new_content, %{}) do
+                {:ok, updated, events ++ Publications.do_update_followers(updated)}
+              end
           end
 
         _ ->

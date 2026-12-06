@@ -160,7 +160,39 @@ defmodule ReplicantServer.PublicationsTest do
     {:ok, _} = Documents.replace_content(source, %{"title" => "Final"})
 
     assert Publications.publish_update(user.id, pub.id) == {:error, :not_found}
-    assert Repo.get(Document, pub.id).content == pub.content
+    assert Repo.get(Document, pub.id).content == %{"title" => "Final"}
+  end
+
+  test "replace_content on a source reaches its following publication", %{
+    user: user,
+    other: other,
+    source: source
+  } do
+    {:ok, pub} = Publications.follow(user.id, source.id)
+    {:ok, _} = Collections.ensure_private("added:" <> other.id, other.id)
+    {:ok, _} = Collections.add("added:" <> other.id, pub.id)
+    Phoenix.PubSub.subscribe(ReplicantServer.PubSub, Feed.topic("collection:added:" <> other.id))
+
+    {:ok, edited} = Documents.replace_content(source, %{"title" => "Saved"})
+
+    pub_id = pub.id
+
+    assert_receive {:feed_change, %{doc_id: ^pub_id, kind: "upsert"},
+                    %Document{id: ^pub_id, content: %{"title" => "Saved"}}}
+
+    assert Documents.get_document(pub.id).source_revision == edited.seq
+  end
+
+  test "replace_content refuses a following publication and writes nothing", %{
+    user: user,
+    source: source
+  } do
+    {:ok, pub} = Publications.follow(user.id, source.id)
+
+    assert Documents.replace_content(pub, %{"title" => "Edited"}) == {:error, :not_found}
+
+    after_refusal = Documents.get_document(pub.id)
+    assert {after_refusal.content, after_refusal.seq} == {pub.content, pub.seq}
   end
 
   test "freeze by someone else is forbidden", %{user: user, other: other, source: source} do
