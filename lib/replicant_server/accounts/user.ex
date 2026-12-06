@@ -33,16 +33,26 @@ defmodule ReplicantServer.Accounts.User do
   def profile_changeset(user, attrs) do
     user
     |> cast(attrs, [:username, :display_name])
-    |> update_change(:username, &ReplicantServer.Accounts.normalize_username/1)
+    |> update_change(:username, &normalize_username/1)
     |> validate_format(:username, @username_format)
     |> validate_change(:username, fn :username, name ->
       if String.contains?(name, ".."), do: [username: "cannot contain \"..\""], else: []
     end)
     |> unique_constraint(:username)
-    |> update_change(:display_name, &blank_to_nil(String.trim(&1)))
+    |> update_change(:display_name, &trim_display_name/1)
     |> validate_length(:display_name, max: 32)
   end
 
-  defp blank_to_nil(""), do: nil
-  defp blank_to_nil(value), do: value
+  # A cast of a blank value onto an existing one records a nil change.
+  defp normalize_username(nil), do: nil
+  defp normalize_username(name), do: ReplicantServer.Accounts.normalize_username(name)
+
+  defp trim_display_name(nil), do: nil
+
+  defp trim_display_name(name) do
+    case String.trim(name) do
+      "" -> nil
+      trimmed -> trimmed
+    end
+  end
 end

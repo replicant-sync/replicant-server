@@ -131,4 +131,14 @@ defmodule ReplicantServer.AccountsTest do
     assert {:ok, %{display_name: nil}} = Accounts.update_profile(u, %{display_name: "  "})
     assert {:error, _} = Accounts.update_profile(u, %{display_name: String.duplicate("x", 33)})
   end
+
+  test "clearing username or display name returns the user with the field nil" do
+    {:ok, u} = Accounts.get_or_create_user("e@example.com")
+    {:ok, u} = Accounts.update_profile(u, %{username: "zed", display_name: "Alex"})
+
+    assert {:ok, %{display_name: nil, username: "zed"} = u} =
+             Accounts.update_profile(u, %{display_name: "  "})
+
+    assert {:ok, %{username: nil}} = Accounts.update_profile(u, %{username: ""})
+  end
 end
