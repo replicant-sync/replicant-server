@@ -23,4 +23,26 @@ defmodule ReplicantServer.Accounts.User do
     |> unique_constraint(:email)
     |> unique_constraint(:username)
   end
+
+  @username_format ~r/^[a-z0-9_.]{2,32}$/
+
+  @doc """
+  Changeset for user-editable profile fields. Usernames are normalised
+  (see `ReplicantServer.Accounts.normalize_username/1`) before validation.
+  """
+  def profile_changeset(user, attrs) do
+    user
+    |> cast(attrs, [:username, :display_name])
+    |> update_change(:username, &ReplicantServer.Accounts.normalize_username/1)
+    |> validate_format(:username, @username_format)
+    |> validate_change(:username, fn :username, name ->
+      if String.contains?(name, ".."), do: [username: "cannot contain \"..\""], else: []
+    end)
+    |> unique_constraint(:username)
+    |> update_change(:display_name, &blank_to_nil(String.trim(&1)))
+    |> validate_length(:display_name, max: 32)
+  end
+
+  defp blank_to_nil(""), do: nil
+  defp blank_to_nil(value), do: value
 end

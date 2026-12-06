@@ -103,4 +103,32 @@ defmodule ReplicantServer.AccountsTest do
     {_msg, opts} = changeset.errors[:email]
     refute opts[:constraint] == :unique
   end
+
+  test "usernames are case-insensitive and normalised" do
+    {:ok, a} = Accounts.get_or_create_user("a@example.com")
+    {:ok, b} = Accounts.get_or_create_user("b@example.com")
+    assert {:ok, %{username: "alex"}} = Accounts.update_profile(a, %{username: " @Alex "})
+    assert Accounts.get_user_by_username("ALEX").id == a.id
+    assert Accounts.get_user_by_username("@alex").id == a.id
+    assert {:error, cs} = Accounts.update_profile(b, %{username: "alex"})
+    assert errors_on(cs).username != []
+  end
+
+  test "username format" do
+    {:ok, u} = Accounts.get_or_create_user("c@example.com")
+
+    # "\u212A" (Kelvin sign) lowercases to ASCII "k" under Unicode rules.
+    for bad <- ["a", "a..b", String.duplicate("a", 33), "ál", "a b", "\u212Aa"] do
+      assert {:error, _} = Accounts.update_profile(u, %{username: bad})
+    end
+
+    assert {:ok, _} = Accounts.update_profile(u, %{username: "maqam.fan_2"})
+  end
+
+  test "display name is trimmed and limited" do
+    {:ok, u} = Accounts.get_or_create_user("d@example.com")
+    assert {:ok, %{display_name: "Alex"}} = Accounts.update_profile(u, %{display_name: "  Alex "})
+    assert {:ok, %{display_name: nil}} = Accounts.update_profile(u, %{display_name: "  "})
+    assert {:error, _} = Accounts.update_profile(u, %{display_name: String.duplicate("x", 33)})
+  end
 end
