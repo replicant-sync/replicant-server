@@ -7,9 +7,8 @@ Following publications, share-link helpers and usernames.
 ### Added
 
 - `Publications.follow/2` gets or creates the one live following publication of a source the caller owns. A new one is private and in no scope. A frozen one is refreshed from the source and unfrozen.
-- `Publications.freeze/2` stops a publication following its source. It emits an upsert in every collection scope the publication is in.
-- Writes to a source through `update_document`, `replace_content` and upload update change its following publication in the same transaction. A source delete freezes it. The upload path and the context path behave the same.
-- `Documents.replace_content/2` updates a source's following publication.
+- `Publications.freeze/2` stops a following publication from following its source. A plain publication returns `{:error, :not_found}`. It emits an upsert in every collection scope the publication is in.
+- Writes to a source through `update_document`, `replace_content` and the upload update path change its following publication in the same transaction. A source delete freezes it. The upload path and the context path behave the same.
 - The envelope has a `frozen` boolean. It is additive; older clients ignore it. The golden fixture `test/fixtures/wire/v2_frames.json` is re-recorded. A client that vendors it should update its copy.
 - `Collections.ensure_private/2` creates a private collection for an owner, or returns the owner's existing one. A name held by someone else returns `{:error, :name_taken}`.
 - `Publications.copy_to_user/2` copies a publication the user can read into a new editable document in their own scope. The copy links to the publication through `derived_from` and takes the reader's author name. It reads the publication without locking it.
@@ -28,7 +27,7 @@ Following publications, share-link helpers and usernames.
 
 ### Migrations
 
-Run `mix ecto.migrate`. Both are safe on a live database.
+Run `mix ecto.migrate`. Adding `follows_source` with a constant default only changes metadata on PostgreSQL 11 and later. The unique index is built without `CONCURRENTLY`, so it takes a brief `SHARE` lock on `documents` while it scans. Writes to `documents` wait for that time.
 
 - `publication_follow_and_frozen` adds `follows_source` (default false) and `frozen_at` to `documents`. It adds a unique index that allows one live follower per source.
 - `lowercase_usernames` lowercases existing usernames and adds the check constraint `users_username_lowercase`.

@@ -105,12 +105,16 @@ defmodule ReplicantServer.Publications do
   end
 
   @doc """
-  Freezes a publication the caller authored, so it no longer follows its
-  source. Emits an upsert in every collection scope it belongs to.
+  Freezes a following publication the caller authored, so it no longer follows
+  its source. A plain publication returns `{:error, :not_found}`. Emits an
+  upsert in every collection scope it belongs to.
   """
   def freeze(user_id, publication_id) do
     Documents.run_write(fn ->
-      with {:ok, pub} <- lock_own_publication(user_id, publication_id), do: do_freeze(pub)
+      with {:ok, pub} <- lock_own_publication(user_id, publication_id),
+           {:ok, pub} <- follower(pub) do
+        do_freeze(pub)
+      end
     end)
   end
 
@@ -161,25 +165,21 @@ defmodule ReplicantServer.Publications do
   """
   def copy_to_user(user_id, publication_id) do
     Documents.run_write(fn ->
-      case Documents.get_document(publication_id) do
-        %Document{read_only: true, deleted_at: nil} = pub ->
-          if Scopes.readable_publication?(pub.id, user_id) do
-            Documents.do_create(
-              user_id,
-              %{
-                id: Ecto.UUID.generate(),
-                content: pub.content,
-                derived_from: pub.id,
-                provenance: %{"copied_from" => pub.id, "source_author_id" => pub.author_id}
-              },
-              %{}
-            )
-          else
-            {:error, :not_found}
-          end
-
-        _ ->
-          {:error, :not_found}
+      with {:ok, id} <- Ecto.UUID.cast(publication_id),
+           %Document{read_only: true, deleted_at: nil} = pub <- Documents.get_document(id),
+           true <- Scopes.readable_publication?(pub.id, user_id) do
+        Documents.do_create(
+          user_id,
+          %{
+            id: Ecto.UUID.generate(),
+            content: pub.content,
+            derived_from: pub.id,
+            provenance: %{"copied_from" => pub.id, "source_author_id" => pub.author_id}
+          },
+          %{}
+        )
+      else
+        _ -> {:error, :not_found}
       end
     end)
   end
@@ -193,6 +193,9 @@ defmodule ReplicantServer.Publications do
   end
 
   # Followers change only through follow/freeze and their source's writes.
+  defp follower(%Document{follows_source: true} = pub), do: {:ok, pub}
+  defp follower(_pub), do: {:error, :not_found}
+
   defp not_follower(%Document{follows_source: true}), do: {:error, :not_found}
   defp not_follower(pub), do: {:ok, pub}
 

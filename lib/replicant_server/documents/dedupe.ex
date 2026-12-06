@@ -9,9 +9,9 @@ defmodule ReplicantServer.Documents.Dedupe do
       by musical identity (`title`, `period`, `pitches`), catching duplicates
       that serialize differently but represent the same tuning
 
-  Within each group the document with a live following publication is kept,
-  else the oldest (by `created_at`, tie-broken by `id`); the rest are
-  soft-deleted via `Documents.delete_document/2` so sync tombstones are
+  Within each group the document with a following publication (live or
+  frozen, so a re-share can refresh it) is kept, else the oldest (by
+  `created_at`, tie-broken by `id`); the rest are soft-deleted via `Documents.delete_document/2` so sync tombstones are
   produced normally. A group where more than one document has a following
   publication is skipped and reported, since deleting one would freeze its
   publication. Re-running finds nothing once duplicates are gone.

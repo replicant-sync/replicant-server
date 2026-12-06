@@ -290,4 +290,33 @@ defmodule ReplicantServer.PublicationsTest do
     {:ok, pub} = Publications.follow(user.id, source.id)
     assert Publications.copy_to_user(other.id, pub.id) == {:error, :not_found}
   end
+
+  test "copy_to_user refuses an id that is not a UUID", %{other: other} do
+    assert Publications.copy_to_user(other.id, "not-a-uuid") == {:error, :not_found}
+  end
+
+  test "copy_to_user still copies a frozen publication", %{
+    user: user,
+    other: other,
+    source: source
+  } do
+    {:ok, pub} = Publications.follow(user.id, source.id)
+    {:ok, _} = Collections.ensure_private("added:" <> other.id, other.id)
+    {:ok, _} = Collections.add("added:" <> other.id, pub.id)
+    {:ok, frozen} = Publications.freeze(user.id, pub.id)
+    assert frozen.frozen_at
+    assert {:ok, copy} = Publications.copy_to_user(other.id, pub.id)
+    assert {copy.user_id, copy.derived_from} == {other.id, pub.id}
+    assert copy.content == pub.content
+  end
+
+  test "freeze refuses a plain publication and leaves it unchanged", %{
+    user: user,
+    source: source
+  } do
+    {:ok, pub} = Publications.publish(user.id, source.id)
+    assert Publications.freeze(user.id, pub.id) == {:error, :not_found}
+    assert Repo.get!(Document, pub.id).frozen_at == nil
+    assert {:ok, _} = Publications.publish_update(user.id, pub.id)
+  end
 end

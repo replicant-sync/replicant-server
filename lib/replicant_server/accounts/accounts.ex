@@ -127,6 +127,8 @@ defmodule ReplicantServer.Accounts do
   @doc """
   Gets a user by username, case-insensitively.
   """
+  def get_user_by_username(nil), do: nil
+
   def get_user_by_username(username) do
     normalized = normalize_username(username)
     Repo.one(from u in User, where: u.username == ^normalized)

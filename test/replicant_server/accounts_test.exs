@@ -114,6 +114,10 @@ defmodule ReplicantServer.AccountsTest do
     assert errors_on(cs).username != []
   end
 
+  test "get_user_by_username returns nil for nil" do
+    assert Accounts.get_user_by_username(nil) == nil
+  end
+
   test "username format" do
     {:ok, u} = Accounts.get_or_create_user("c@example.com")
 

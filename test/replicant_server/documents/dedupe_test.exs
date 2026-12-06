@@ -79,6 +79,21 @@ defmodule ReplicantServer.Documents.DedupeTest do
     assert %Document{frozen_at: nil, deleted_at: nil} = Repo.get!(Document, pub.id)
   end
 
+  test "a document whose follower is frozen is still kept", %{user: user} do
+    content = %{"type" => "tuning", "title" => "Frozen share", "pitches" => ["1"]}
+
+    old = insert_doc(user.id, content, created_at: ~U[2026-01-01 00:00:00.000000Z])
+    shared = insert_doc(user.id, content, created_at: ~U[2026-01-02 00:00:00.000000Z])
+    {:ok, pub} = Publications.follow(user.id, shared.id)
+    {:ok, _} = Publications.freeze(user.id, pub.id)
+
+    assert {:ok, report} = Dedupe.run(execute: true, user: user.id)
+    assert [%{kept: %{id: kept_id}, to_delete: [%{id: deleted_id}]}] = report.groups
+    assert {kept_id, deleted_id} == {shared.id, old.id}
+    assert Repo.get!(Document, old.id).deleted_at
+    refute Repo.get!(Document, shared.id).deleted_at
+  end
+
   test "a group with more than one followed document is skipped and reported", %{user: user} do
     content = %{"type" => "tuning", "title" => "Shared twice", "pitches" => ["1"]}
 
