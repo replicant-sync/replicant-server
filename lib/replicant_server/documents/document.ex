@@ -21,6 +21,8 @@ defmodule ReplicantServer.Documents.Document do
     field :source_doc_id, :binary_id
     field :source_revision, :integer
     field :derived_from, :binary_id
+    field :follows_source, :boolean, default: false
+    field :frozen_at, :utc_datetime_usec
 
     belongs_to :user, ReplicantServer.Accounts.User
 
@@ -46,7 +48,9 @@ defmodule ReplicantServer.Documents.Document do
       :author_id,
       :source_doc_id,
       :source_revision,
-      :derived_from
+      :derived_from,
+      :follows_source,
+      :frozen_at
     ])
     |> validate_required([:id, :content])
     |> validate_inclusion(:visibility, ["private", "public"])

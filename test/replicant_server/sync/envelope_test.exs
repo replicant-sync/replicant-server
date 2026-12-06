@@ -6,7 +6,7 @@ defmodule ReplicantServer.Sync.EnvelopeTest do
   alias ReplicantServer.Sync.Envelope
 
   # Rust DocEnvelope fields (replicant-client src/engine/types.rs) plus the spec's timestamps.
-  @doc_keys ~w(author_id content created_at derived_from doc_id hash owner_id read_only seq source_doc_id title updated_at)a
+  @doc_keys ~w(author_id content created_at derived_from doc_id frozen hash owner_id read_only seq source_doc_id title updated_at)a
 
   defp doc do
     %Document{
@@ -23,6 +23,11 @@ defmodule ReplicantServer.Sync.EnvelopeTest do
     envelope = Envelope.doc(doc())
     assert envelope |> Map.keys() |> Enum.sort() == @doc_keys
     assert %{doc_id: "d", owner_id: "u", hash: "h", seq: 7, read_only: false} = envelope
+  end
+
+  test "doc/1 reports frozen from frozen_at" do
+    assert Envelope.doc(%Document{frozen_at: nil}).frozen == false
+    assert Envelope.doc(%Document{frozen_at: DateTime.utc_now()}).frozen == true
   end
 
   test "change/3 embeds the document only for upserts" do
