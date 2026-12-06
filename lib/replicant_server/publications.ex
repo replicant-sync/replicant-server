@@ -138,8 +138,10 @@ defmodule ReplicantServer.Publications do
   defp with_live_follower(source, write) do
     case lock_follower(source.id) do
       %Document{frozen_at: nil} = pub ->
-        {:ok, updated, events} = write.(pub)
-        Enum.map(events, &%{&1 | doc: updated})
+        case write.(pub) do
+          {:ok, updated, events} -> Enum.map(events, &%{&1 | doc: updated})
+          {:error, reason} -> Repo.rollback({:error, reason})
+        end
 
       _ ->
         []

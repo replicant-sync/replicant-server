@@ -22,6 +22,7 @@ defmodule ReplicantServer.Accounts.User do
     |> validate_required([:email])
     |> unique_constraint(:email)
     |> unique_constraint(:username)
+    |> check_constraint(:username, name: :users_username_lowercase)
   end
 
   @username_format ~r/^[a-z0-9_.]{2,32}$/
@@ -39,6 +40,7 @@ defmodule ReplicantServer.Accounts.User do
       if String.contains?(name, ".."), do: [username: "cannot contain \"..\""], else: []
     end)
     |> unique_constraint(:username)
+    |> check_constraint(:username, name: :users_username_lowercase)
     |> update_change(:display_name, &trim_display_name/1)
     |> validate_length(:display_name, max: 32)
   end

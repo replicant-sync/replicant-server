@@ -91,6 +91,20 @@ defmodule ReplicantServer.AccountsTest do
     assert {"has already been taken", _} = changeset.errors[:username]
   end
 
+  test "changeset returns an error for a mixed-case username instead of raising" do
+    {:ok, user} =
+      %ReplicantServer.Accounts.User{}
+      |> ReplicantServer.Accounts.User.changeset(%{email: "mc@example.com", username: "mc"})
+      |> ReplicantServer.Repo.insert()
+
+    assert {:error, changeset} =
+             user
+             |> ReplicantServer.Accounts.User.changeset(%{username: "Adam"})
+             |> ReplicantServer.Repo.update()
+
+    assert changeset.errors[:username]
+  end
+
   test "create_user surfaces the email unique constraint (race-retry relies on this shape)" do
     {:ok, _first} = Accounts.create_user("dup@example.com")
     {:error, changeset} = Accounts.create_user("dup@example.com")

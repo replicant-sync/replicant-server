@@ -98,7 +98,7 @@ defmodule ReplicantServer.FeedTest do
     own = %ChangeEvent{scope: s, doc: %{id: "pub"}}
     plain = %ChangeEvent{scope: s}
     Feed.broadcast([own, plain], %{id: "source"})
-    assert_receive {:feed_change, ^own, %{id: "pub"}}
+    assert_receive {:feed_change, %ChangeEvent{doc: nil, scope: ^s}, %{id: "pub"}}
     assert_receive {:feed_change, ^plain, %{id: "source"}}
   end
 
