@@ -2,7 +2,7 @@ defmodule ReplicantServer.Documents.DedupeTest do
   use ReplicantServer.DataCase
 
   alias ReplicantServer.Accounts
-  alias ReplicantServer.Documents
+  alias ReplicantServer.{Documents, Publications}
   alias ReplicantServer.Documents.{Dedupe, Document}
   alias ReplicantServer.Repo
 
@@ -61,6 +61,56 @@ defmodule ReplicantServer.Documents.DedupeTest do
       doc = Repo.get!(Document, deleted.id)
       assert doc.deleted_at != nil
     end
+  end
+
+  test "a document with a following publication is kept over an older duplicate", %{user: user} do
+    content = %{"type" => "tuning", "title" => "Shared", "pitches" => ["1"]}
+
+    old = insert_doc(user.id, content, created_at: ~U[2026-01-01 00:00:00.000000Z])
+    shared = insert_doc(user.id, content, created_at: ~U[2026-01-02 00:00:00.000000Z])
+    {:ok, pub} = Publications.follow(user.id, shared.id)
+
+    assert {:ok, report} = Dedupe.run(execute: true, user: user.id)
+    assert [%{kept: %{id: kept_id}, to_delete: [%{id: deleted_id}]}] = report.groups
+    assert {kept_id, deleted_id} == {shared.id, old.id}
+    assert report.skipped == []
+
+    assert Repo.get!(Document, old.id).deleted_at
+    assert %Document{frozen_at: nil, deleted_at: nil} = Repo.get!(Document, pub.id)
+  end
+
+  test "a document whose follower is frozen is still kept", %{user: user} do
+    content = %{"type" => "tuning", "title" => "Frozen share", "pitches" => ["1"]}
+
+    old = insert_doc(user.id, content, created_at: ~U[2026-01-01 00:00:00.000000Z])
+    shared = insert_doc(user.id, content, created_at: ~U[2026-01-02 00:00:00.000000Z])
+    {:ok, pub} = Publications.follow(user.id, shared.id)
+    {:ok, _} = Publications.freeze(user.id, pub.id)
+
+    assert {:ok, report} = Dedupe.run(execute: true, user: user.id)
+    assert [%{kept: %{id: kept_id}, to_delete: [%{id: deleted_id}]}] = report.groups
+    assert {kept_id, deleted_id} == {shared.id, old.id}
+    assert Repo.get!(Document, old.id).deleted_at
+    refute Repo.get!(Document, shared.id).deleted_at
+  end
+
+  test "a group with more than one followed document is skipped and reported", %{user: user} do
+    content = %{"type" => "tuning", "title" => "Shared twice", "pitches" => ["1"]}
+
+    a = insert_doc(user.id, content, created_at: ~U[2026-01-01 00:00:00.000000Z])
+    b = insert_doc(user.id, content, created_at: ~U[2026-01-02 00:00:00.000000Z])
+    c = insert_doc(user.id, content, created_at: ~U[2026-01-03 00:00:00.000000Z])
+    {:ok, _} = Publications.follow(user.id, a.id)
+    {:ok, _} = Publications.follow(user.id, b.id)
+
+    assert {:ok, report} = Dedupe.run(execute: true, semantic: true, user: user.id)
+    assert report.groups == []
+    assert report.affected_count == 0
+    assert [%{pass: :hash, kept: nil, to_delete: [], followed: followed}] = report.skipped
+    assert Enum.map(followed, & &1.id) == [a.id, b.id]
+
+    assert length(Documents.list_user_documents(user.id)) == 3
+    refute Repo.get!(Document, c.id).deleted_at
   end
 
   test "semantic pass groups differing serializations of the same tuning", %{user: user} do

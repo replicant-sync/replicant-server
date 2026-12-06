@@ -128,6 +128,7 @@ defmodule ReplicantServer.Documents do
       size_bytes: compute_size(content)
     })
     |> Ecto.Changeset.put_change(:seq, seq)
+    |> Ecto.Changeset.put_change(:derived_from, attrs[:derived_from])
     |> Repo.insert()
     |> case do
       {:ok, doc} -> {:ok, doc, events}
@@ -149,7 +150,7 @@ defmodule ReplicantServer.Documents do
       content_hash: hash,
       title: extract_title(content),
       author_name: attrs[:author_name],
-      visibility: "public",
+      visibility: attrs[:visibility] || "public",
       size_bytes: compute_size(content)
     })
     |> Ecto.Changeset.change(
@@ -157,6 +158,7 @@ defmodule ReplicantServer.Documents do
       author_id: attrs[:author_id],
       source_doc_id: attrs[:source_doc_id],
       source_revision: attrs[:source_revision],
+      follows_source: attrs[:follows_source] || false,
       seq: seq
     )
     |> Repo.insert()
@@ -175,7 +177,9 @@ defmodule ReplicantServer.Documents do
         {:error, :hash_mismatch, doc}
       else
         with {:ok, content} <- apply_patch(patch, doc.content),
-             do: write_content(doc, content, meta)
+             {:ok, updated, events} <- write_content(doc, content, meta) do
+          {:ok, updated, events ++ Publications.do_update_followers(updated)}
+        end
       end
     end
   end
@@ -184,9 +188,12 @@ defmodule ReplicantServer.Documents do
   def do_delete(user_id, document_id, base_hash, meta) do
     with {:ok, doc} <- lock_writable(user_id, document_id) do
       # A delete made on an older version must not destroy the newer one.
-      if base_hash && doc.content_hash != base_hash,
-        do: {:error, :hash_mismatch, doc},
-        else: soft_delete(doc, meta)
+      if base_hash && doc.content_hash != base_hash do
+        {:error, :hash_mismatch, doc}
+      else
+        {:ok, deleted, events} = soft_delete(doc, meta)
+        {:ok, deleted, events ++ Publications.do_freeze_followers(deleted)}
+      end
     end
   end
 
@@ -581,16 +588,28 @@ defmodule ReplicantServer.Documents do
   Replaces a document's content (source or publication) and emits an upsert to
   every scope it belongs to. Content equal to the stored row is a no-op
   returning the stored row. If `document` is no longer the stored version,
-  returns `{:error, :stale, current}` and writes nothing.
+  returns `{:error, :stale, current}` and writes nothing. A source's unfrozen
+  following publication gets the new content too; a following publication
+  itself is refused with `{:error, :not_found}`.
   """
   def replace_content(%Document{} = document, new_content) when is_map(new_content) do
     run_write(fn ->
       case lock_document(document.id) do
+        %Document{follows_source: true} ->
+          {:error, :not_found}
+
         %Document{deleted_at: nil} = locked ->
           cond do
-            json_diff(locked.content, new_content) == [] -> {:unchanged, locked}
-            locked.content_hash != document.content_hash -> {:error, :stale, locked}
-            true -> write_content(locked, new_content, %{})
+            json_diff(locked.content, new_content) == [] ->
+              {:unchanged, locked}
+
+            locked.content_hash != document.content_hash ->
+              {:error, :stale, locked}
+
+            true ->
+              with {:ok, updated, events} <- write_content(locked, new_content, %{}) do
+                {:ok, updated, events ++ Publications.do_update_followers(updated)}
+              end
           end
 
         _ ->

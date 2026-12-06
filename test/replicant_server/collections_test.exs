@@ -1,12 +1,18 @@
 defmodule ReplicantServer.CollectionsTest do
   use ReplicantServer.DataCase
 
-  alias ReplicantServer.{Accounts, Collections, Documents}
+  alias ReplicantServer.{Accounts, Collections, Documents, Scopes}
   alias ReplicantServer.Collections.{Collection, CollectionMember}
   alias ReplicantServer.Feed.ChangeEvent
 
   defp events_for(doc_id),
     do: Repo.all(from e in ChangeEvent, where: e.doc_id == ^doc_id, order_by: e.seq)
+
+  setup do
+    {:ok, user} = Accounts.get_or_create_user("owner@example.com")
+    {:ok, other} = Accounts.get_or_create_user("other@example.com")
+    %{user: user, other: other}
+  end
 
   defp publication(title) do
     {:ok, pub} = Documents.create_public_document(%{content: %{"title" => title}})
@@ -78,5 +84,26 @@ defmodule ReplicantServer.CollectionsTest do
     assert seq == deleted.seq
     refute Repo.get_by(CollectionMember, document_id: pub.id)
     assert {:error, :not_found} = Documents.delete_public_document(pub.id)
+  end
+
+  test "ensure_private creates once and is idempotent for its owner", %{user: user} do
+    assert {:ok, c} = Collections.ensure_private("added:" <> user.id, user.id)
+    assert {c.access, c.owner_id} == {"private", user.id}
+    assert {:ok, %{id: id}} = Collections.ensure_private("added:" <> user.id, user.id)
+    assert id == c.id
+  end
+
+  test "ensure_private refuses another owner's name", %{user: user, other: other} do
+    {:ok, _} = Collections.ensure_private("added:" <> user.id, user.id)
+    assert Collections.ensure_private("added:" <> user.id, other.id) == {:error, :name_taken}
+    assert Collections.ensure_private(Collections.curated(), other.id) == {:error, :name_taken}
+  end
+
+  test "only the owner can subscribe", %{user: user, other: other} do
+    {:ok, _} = Collections.ensure_private("added:" <> user.id, user.id)
+    assert {:ok, _} = Scopes.resolve("collection:added:" <> user.id, user.id)
+
+    assert Scopes.resolve("collection:added:" <> user.id, other.id) ==
+             {:error, :subscription_forbidden}
   end
 end

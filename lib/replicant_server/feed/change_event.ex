@@ -12,6 +12,7 @@ defmodule ReplicantServer.Feed.ChangeEvent do
     field :hash, :string
     field :client_id, :binary_id
     field :upload_id, :binary_id
+    field :doc, :any, virtual: true
 
     timestamps(type: :utc_datetime_usec, updated_at: false)
   end

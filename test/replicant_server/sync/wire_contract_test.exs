@@ -10,7 +10,7 @@ defmodule ReplicantServer.Sync.WireContractTest do
   @golden Path.expand("../../fixtures/wire/v2_frames.json", __DIR__)
 
   # Field names of the Rust client's serde types (replicant-client src/engine/types.rs).
-  @envelope_keys ~w(author_id content created_at derived_from doc_id hash owner_id read_only seq source_doc_id title updated_at)
+  @envelope_keys ~w(author_id content created_at derived_from doc_id frozen hash owner_id read_only seq source_doc_id title updated_at)
   @change_keys ~w(client_id doc doc_id kind prev_seq scope seq upload_id)
 
   @nil_uuid "00000000-0000-0000-0000-000000000000"

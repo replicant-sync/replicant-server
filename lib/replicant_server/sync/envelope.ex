@@ -14,6 +14,7 @@ defmodule ReplicantServer.Sync.Envelope do
       read_only: d.read_only,
       source_doc_id: d.source_doc_id,
       derived_from: d.derived_from,
+      frozen: not is_nil(d.frozen_at),
       title: d.title,
       content: d.content,
       hash: d.content_hash,

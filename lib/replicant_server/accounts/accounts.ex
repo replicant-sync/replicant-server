@@ -113,6 +113,37 @@ defmodule ReplicantServer.Accounts do
   end
 
   @doc """
+  Normalises a username for storage and lookup: trims, removes one leading
+  `@` and lowercases ASCII only, so non-ASCII input can never fold into a
+  valid username.
+  """
+  def normalize_username(username) do
+    username
+    |> String.trim()
+    |> String.replace_prefix("@", "")
+    |> String.downcase(:ascii)
+  end
+
+  @doc """
+  Gets a user by username, case-insensitively.
+  """
+  def get_user_by_username(nil), do: nil
+
+  def get_user_by_username(username) do
+    normalized = normalize_username(username)
+    Repo.one(from u in User, where: u.username == ^normalized)
+  end
+
+  @doc """
+  Updates the user's `username` and/or `display_name`.
+  """
+  def update_profile(%User{} = user, attrs) do
+    user
+    |> User.profile_changeset(attrs)
+    |> Repo.update()
+  end
+
+  @doc """
   Updates a user's last_seen_at timestamp.
   """
   def touch_last_seen(user) do

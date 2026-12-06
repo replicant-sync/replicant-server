@@ -1,8 +1,9 @@
 defmodule Mix.Tasks.Replicant.DedupeDocuments do
   @shortdoc "Remove duplicate per-user documents (re-runnable)"
   @moduledoc """
-  Finds duplicate per-user documents and soft-deletes all but the oldest,
-  producing normal sync tombstones. Public/curated documents are never
+  Finds duplicate per-user documents and soft-deletes all but one (the one
+  with a following publication, else the oldest), producing normal sync
+  tombstones. A group with more than one followed document is skipped. Public/curated documents are never
   touched. Safe to re-run: once duplicates are gone, subsequent runs find
   nothing to do.
 
@@ -56,12 +57,22 @@ defmodule Mix.Tasks.Replicant.DedupeDocuments do
       end)
     end)
 
+    Enum.each(report.skipped, fn group ->
+      Mix.shell().info("user #{group.user_email} (#{group.user_id}) [#{group.pass}]")
+      Mix.shell().info("  skipped, more than one has a following publication:")
+
+      Enum.each(group.followed, fn doc ->
+        Mix.shell().info("    #{doc.id}  #{inspect(doc.title)}")
+      end)
+    end)
+
     Mix.shell().info("""
 
     Summary
     -------
     users scanned:    #{report.users_scanned}
     duplicate groups: #{length(report.groups)} (hash: #{report.hash_groups}, semantic: #{report.semantic_groups})
+    skipped groups:   #{length(report.skipped)}
     documents #{verb}: #{report.affected_count}
     """)
   end
