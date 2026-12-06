@@ -92,6 +92,16 @@ defmodule ReplicantServer.FeedTest do
     assert_receive {:feed_change, ^event, :the_doc}
   end
 
+  test "broadcast sends an event's own doc when it has one" do
+    s = scope()
+    Phoenix.PubSub.subscribe(ReplicantServer.PubSub, Feed.topic(s))
+    own = %ChangeEvent{scope: s, doc: %{id: "pub"}}
+    plain = %ChangeEvent{scope: s}
+    Feed.broadcast([own, plain], %{id: "source"})
+    assert_receive {:feed_change, ^own, %{id: "pub"}}
+    assert_receive {:feed_change, ^plain, %{id: "source"}}
+  end
+
   describe "concurrency (real transactions)" do
     setup do
       s = scope()

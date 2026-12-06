@@ -126,7 +126,7 @@ defmodule ReplicantServer.Feed do
       Phoenix.PubSub.broadcast(
         ReplicantServer.PubSub,
         topic(event.scope),
-        {:feed_change, event, doc}
+        {:feed_change, event, event.doc || doc}
       )
     end)
   end
