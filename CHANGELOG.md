@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.6.0
+
+Following publications, share-link helpers and usernames.
+
+### Added
+
+- `Publications.follow/2` gets or creates the one live following publication of a source the caller owns. A new one is private and in no scope. A frozen one is refreshed from the source and unfrozen.
+- `Publications.freeze/2` stops a publication following its source. It emits an upsert in every collection scope the publication is in.
+- Writes to a source through `update_document`, `replace_content` and upload update change its following publication in the same transaction. A source delete freezes it. The upload path and the context path behave the same.
+- `Documents.replace_content/2` updates a source's following publication.
+- The envelope has a `frozen` boolean. It is additive; older clients ignore it. The golden fixture `test/fixtures/wire/v2_frames.json` is re-recorded. A client that vendors it should update its copy.
+- `Collections.ensure_private/2` creates a private collection for an owner, or returns the owner's existing one. A name held by someone else returns `{:error, :name_taken}`.
+- `Publications.copy_to_user/2` copies a publication the user can read into a new editable document in their own scope. The copy links to the publication through `derived_from` and takes the reader's author name. It reads the publication without locking it.
+- `ChangeEvent` has a virtual `doc` field. `Feed.broadcast/2` sends `event.doc` when it is set, so a follower's events carry the follower.
+- Users have a unique, lowercase `username`: 2 to 32 characters from `a-z`, `0-9`, `_` and `.`, without `..`.
+- `Accounts.update_profile/2` sets `username` and `display_name`. Either can be cleared.
+- `Accounts.get_user_by_username/1` looks a user up without regard to case.
+- `Accounts.normalize_username/1` trims, removes one leading `@`, and lowercases ASCII only.
+
+### Changed
+
+- `Publications.publish_update/2` refuses a following publication with `{:error, :not_found}`.
+- `Documents.replace_content/2` refuses to edit a following publication with `{:error, :not_found}`.
+- Dedupe keeps the document that has a following publication, instead of the oldest.
+- Dedupe skips a group with more than one followed document. The report has a new `skipped` list, and groups have a new `followed` field. `mix replicant.dedupe_documents` prints the skipped groups.
+
+### Migrations
+
+Run `mix ecto.migrate`. Both are safe on a live database.
+
+- `publication_follow_and_frozen` adds `follows_source` (default false) and `frozen_at` to `documents`. It adds a unique index that allows one live follower per source.
+- `lowercase_usernames` lowercases existing usernames and adds the check constraint `users_username_lowercase`.
+
+Before migrating, check that no usernames collide when lowercased. The migration fails on a collision.
+
+```sql
+SELECT lower(username), count(*) FROM users WHERE username IS NOT NULL GROUP BY 1 HAVING count(*) > 1;
+```
+
 ## 0.5.2
 
 ### Changed
