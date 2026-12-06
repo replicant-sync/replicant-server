@@ -4,7 +4,8 @@ defmodule ReplicantServer.Publications do
   `upload`). They reach clients only through collections.
   """
 
-  alias ReplicantServer.{Collections, Documents}
+  import Ecto.Query
+  alias ReplicantServer.{Collections, Documents, Repo}
   alias ReplicantServer.Documents.Document
 
   def create_curated(attrs) do
@@ -64,6 +65,61 @@ defmodule ReplicantServer.Publications do
   end
 
   @doc """
+  Gets or creates the one live following publication of a source the caller
+  owns. A new one is private and outside every scope, like `publish/2`. A
+  frozen one is refreshed from the source and unfrozen, which emits an upsert
+  in its collection scopes.
+  """
+  def follow(user_id, source_doc_id) do
+    Documents.run_write(fn ->
+      case Documents.lock_document(source_doc_id) do
+        %Document{user_id: ^user_id, read_only: false, deleted_at: nil} = source ->
+          case lock_follower(source.id) do
+            nil ->
+              Documents.do_insert_publication(%{
+                id: Ecto.UUID.generate(),
+                content: source.content,
+                author_id: user_id,
+                author_name: source.author_name,
+                source_doc_id: source.id,
+                source_revision: source.seq,
+                follows_source: true,
+                visibility: "private"
+              })
+
+            %Document{frozen_at: nil} = pub ->
+              {:ok, pub, []}
+
+            pub ->
+              Documents.write_content(pub, source.content, %{}, %{
+                frozen_at: nil,
+                source_revision: source.seq
+              })
+          end
+
+        _ ->
+          {:error, :not_found}
+      end
+    end)
+  end
+
+  @doc """
+  Freezes a publication the caller authored, so it no longer follows its
+  source. Emits an upsert in every collection scope it belongs to.
+  """
+  def freeze(user_id, publication_id) do
+    Documents.run_write(fn ->
+      with {:ok, pub} <- lock_own_publication(user_id, publication_id), do: do_freeze(pub)
+    end)
+  end
+
+  @doc false
+  def do_freeze(%Document{frozen_at: nil} = pub),
+    do: Documents.write_content(pub, pub.content, %{}, %{frozen_at: DateTime.utc_now()})
+
+  def do_freeze(%Document{} = pub), do: {:ok, pub, []}
+
+  @doc """
   Soft-deletes a publication the caller authored. Emits a delete in every
   collection scope it belongs to and drops its collection memberships.
   """
@@ -81,6 +137,14 @@ defmodule ReplicantServer.Publications do
       %Document{read_only: true, deleted_at: nil} -> {:error, :forbidden}
       _ -> {:error, :not_found}
     end
+  end
+
+  defp lock_follower(source_id) do
+    Repo.one(
+      from d in Document,
+        where: d.source_doc_id == ^source_id and d.follows_source and is_nil(d.deleted_at),
+        lock: "FOR UPDATE"
+    )
   end
 
   defp live_source(%Document{source_doc_id: nil}, _user_id), do: {:error, :not_found}

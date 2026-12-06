@@ -149,7 +149,7 @@ defmodule ReplicantServer.Documents do
       content_hash: hash,
       title: extract_title(content),
       author_name: attrs[:author_name],
-      visibility: "public",
+      visibility: attrs[:visibility] || "public",
       size_bytes: compute_size(content)
     })
     |> Ecto.Changeset.change(
@@ -157,6 +157,7 @@ defmodule ReplicantServer.Documents do
       author_id: attrs[:author_id],
       source_doc_id: attrs[:source_doc_id],
       source_revision: attrs[:source_revision],
+      follows_source: attrs[:follows_source] || false,
       seq: seq
     )
     |> Repo.insert()

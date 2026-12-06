@@ -91,4 +91,59 @@ defmodule ReplicantServer.PublicationsTest do
     refute Repo.get_by(CollectionMember, document_id: pub.id)
     assert {:error, :not_found} = Publications.unpublish(user.id, pub.id)
   end
+
+  test "follow creates one following publication and reuses it", %{user: user, source: source} do
+    assert {:ok, pub} = Publications.follow(user.id, source.id)
+    assert pub.follows_source and pub.read_only and is_nil(pub.frozen_at)
+    assert pub.visibility == "private"
+    assert {:ok, again} = Publications.follow(user.id, source.id)
+    assert again.id == pub.id
+    assert events_for(pub.id) == []
+  end
+
+  test "follow refuses a source the caller does not own", %{other: other, source: source} do
+    assert Publications.follow(other.id, source.id) == {:error, :not_found}
+  end
+
+  test "freeze marks the publication and tells its collections", %{
+    user: user,
+    other: other,
+    source: source
+  } do
+    {:ok, pub} = Publications.follow(user.id, source.id)
+    {:ok, _} = Collections.ensure_private("added:" <> other.id, other.id)
+    {:ok, _} = Collections.add("added:" <> other.id, pub.id)
+    assert {:ok, frozen} = Publications.freeze(user.id, pub.id)
+    assert frozen.frozen_at
+    assert frozen.content == pub.content
+    assert [%{kind: "upsert"}, %{kind: "upsert"}] = events_for(pub.id)
+    assert {:ok, _} = Publications.freeze(user.id, pub.id)
+    assert length(events_for(pub.id)) == 2
+  end
+
+  test "follow after freeze unfreezes with the source's current content", %{
+    user: user,
+    source: source
+  } do
+    {:ok, pub} = Publications.follow(user.id, source.id)
+    {:ok, _} = Publications.freeze(user.id, pub.id)
+
+    {:ok, _} =
+      Documents.update_document(
+        user.id,
+        source.id,
+        [%{"op" => "replace", "path" => "/title", "value" => "New"}],
+        source.content_hash
+      )
+
+    assert {:ok, live} = Publications.follow(user.id, source.id)
+    assert live.id == pub.id
+    assert is_nil(live.frozen_at)
+    assert live.content["title"] == "New"
+  end
+
+  test "freeze by someone else is forbidden", %{user: user, other: other, source: source} do
+    {:ok, pub} = Publications.follow(user.id, source.id)
+    assert Publications.freeze(other.id, pub.id) == {:error, :forbidden}
+  end
 end
