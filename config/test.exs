@@ -1,5 +1,7 @@
 import Config
 
+config :replicant_server, :enrollment_code_secret, "test-enrollment-code-secret"
+
 # Configure your database
 #
 # The MIX_TEST_PARTITION environment variable can be used

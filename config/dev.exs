@@ -1,5 +1,7 @@
 import Config
 
+config :replicant_server, :enrollment_code_secret, "dev-enrollment-code-secret"
+
 # Configure your database
 config :replicant_server, ReplicantServer.Repo,
   username: "postgres",
