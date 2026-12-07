@@ -2,13 +2,14 @@
 
 ## Unreleased
 
-Forward-ports 0.5.3.
+Forward-ports 0.5.3 and 0.5.4.
 
 ### Changed
 
 - Enrollment codes are 6 digits (were 13 base32 characters). They still expire after 15 minutes. Spaces and dashes in a submitted code are ignored.
 - A code's hash is bound to its user, so two users can hold the same code.
 - Every claim attempt for an email counts against all of that user's live codes. After 5 attempts they stop working, and the user must request a new code. Needs the new `enrollment_tokens.attempts` migration.
+- Enrollment codes are hashed with HMAC-SHA256, keyed by `config :replicant_server, :enrollment_code_secret`. A copy of the database alone no longer reveals live codes. A host app must set the key; the library raises when it mints or checks a code without one.
 
 ### Added
 

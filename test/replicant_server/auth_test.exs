@@ -15,7 +15,7 @@ defmodule ReplicantServer.AuthTest do
       refute stored.token_hash == code
 
       assert stored.token_hash ==
-               :crypto.hash(:sha256, stored.user_id <> ":" <> code) |> Base.encode16(case: :lower)
+               hmac(stored.user_id <> ":" <> code)
 
       assert is_nil(stored.used_at)
       assert DateTime.compare(stored.expires_at, DateTime.utc_now()) == :gt
@@ -102,7 +102,7 @@ defmodule ReplicantServer.AuthTest do
       for user <- [user_a, user_b] do
         Repo.insert!(%EnrollmentToken{
           user_id: user.id,
-          token_hash: :crypto.hash(:sha256, user.id <> ":111111") |> Base.encode16(case: :lower),
+          token_hash: hmac(user.id <> ":111111"),
           expires_at: DateTime.add(DateTime.utc_now(), 900, :second)
         })
       end
@@ -172,6 +172,11 @@ defmodule ReplicantServer.AuthTest do
       for _ <- 1..5, do: Auth.claim_enrollment("erin@example.com", wrong(token))
       assert {:error, :invalid_token} = Auth.consume_enrollment("erin@example.com", token)
     end
+  end
+
+  defp hmac(data) do
+    secret = Application.fetch_env!(:replicant_server, :enrollment_code_secret)
+    :crypto.mac(:hmac, :sha256, secret, data) |> Base.encode16(case: :lower)
   end
 
   # A 6-digit code different from every code given.

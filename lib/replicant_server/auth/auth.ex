@@ -180,8 +180,15 @@ defmodule ReplicantServer.Auth do
 
   defp normalize_code(code), do: String.replace(code, ~r/[\s-]/u, "")
 
+  # Keyed so a database copy alone can't recover live codes from their hashes.
   defp hash_code(user_id, code) do
-    :crypto.hash(:sha256, user_id <> ":" <> code) |> Base.encode16(case: :lower)
+    :crypto.mac(:hmac, :sha256, enrollment_code_secret(), user_id <> ":" <> code)
+    |> Base.encode16(case: :lower)
+  end
+
+  defp enrollment_code_secret do
+    Application.get_env(:replicant_server, :enrollment_code_secret) ||
+      raise "config :replicant_server, :enrollment_code_secret is not set"
   end
 
   defp mark_used(enrollment) do
