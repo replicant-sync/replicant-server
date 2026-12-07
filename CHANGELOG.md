@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.3
+
+### Changed
+
+- Enrollment codes are 6 digits (were 13 base32 characters). They still expire after 15 minutes. Spaces and dashes in a submitted code are ignored.
+- A code's hash is bound to its user, so two users can hold the same code.
+- Every claim attempt for an email counts against all of that user's live codes. After 5 attempts they stop working, and the user must request a new code. Needs the new `enrollment_tokens.attempts` migration.
+
+### Added
+
+- `consume_enrollment/2`: redeems a code and returns the user without minting a credential, for host apps that run their own sessions.
+
 ## 0.5.2
 
 ### Changed

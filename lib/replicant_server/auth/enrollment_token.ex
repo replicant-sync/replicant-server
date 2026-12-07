@@ -9,6 +9,7 @@ defmodule ReplicantServer.Auth.EnrollmentToken do
     field :token_hash, :string
     field :expires_at, :utc_datetime_usec
     field :used_at, :utc_datetime_usec
+    field :attempts, :integer, default: 0
     belongs_to :user, ReplicantServer.Accounts.User
 
     timestamps(type: :utc_datetime_usec)

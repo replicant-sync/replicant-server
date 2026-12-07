@@ -6,14 +6,17 @@ defmodule ReplicantServer.AuthTest do
   alias ReplicantServer.Repo
 
   describe "request_enrollment/1" do
-    test "mints a single-use token, stores only its hash, and returns the plaintext" do
-      {:ok, token} = Auth.request_enrollment("Alice@Example.com")
+    test "mints a 6-digit code and stores only its user-bound hash" do
+      {:ok, code} = Auth.request_enrollment("Alice@Example.com")
 
-      assert is_binary(token) and byte_size(token) >= 10
+      assert code =~ ~r/^\d{6}$/
 
       stored = Repo.one(EnrollmentToken)
-      refute stored.token_hash == token
-      assert stored.token_hash == :crypto.hash(:sha256, token) |> Base.encode16(case: :lower)
+      refute stored.token_hash == code
+
+      assert stored.token_hash ==
+               :crypto.hash(:sha256, stored.user_id <> ":" <> code) |> Base.encode16(case: :lower)
+
       assert is_nil(stored.used_at)
       assert DateTime.compare(stored.expires_at, DateTime.utc_now()) == :gt
 
@@ -58,6 +61,57 @@ defmodule ReplicantServer.AuthTest do
                Auth.claim_enrollment("carol@example.com", "NOTAREALTOKEN")
     end
 
+    test "rejects an unknown email" do
+      assert {:error, :invalid_token} = Auth.claim_enrollment("nobody@example.com", "123456")
+    end
+
+    test "accepts a code typed with spaces or a dash", %{token: token} do
+      spaced = String.slice(token, 0, 3) <> " - " <> String.slice(token, 3, 3)
+      assert {:ok, _} = Auth.claim_enrollment(" Carol@Example.com ", " " <> spaced <> " ")
+    end
+
+    test "accepts the right code within the attempt cap", %{token: token} do
+      for _ <- 1..4, do: Auth.claim_enrollment("carol@example.com", wrong(token))
+      assert {:ok, _} = Auth.claim_enrollment("carol@example.com", token)
+    end
+
+    test "burns the user's live codes after 5 attempts", %{token: token} do
+      {:ok, second} = Auth.request_enrollment("carol@example.com")
+      for _ <- 1..5, do: Auth.claim_enrollment("carol@example.com", wrong(token, second))
+
+      assert {:error, :invalid_token} = Auth.claim_enrollment("carol@example.com", token)
+      assert {:error, :invalid_token} = Auth.claim_enrollment("carol@example.com", second)
+    end
+
+    test "a new code after the cap works", %{token: token} do
+      for _ <- 1..5, do: Auth.claim_enrollment("carol@example.com", wrong(token))
+      {:ok, fresh} = Auth.request_enrollment("carol@example.com")
+      assert {:ok, _} = Auth.claim_enrollment("carol@example.com", fresh)
+    end
+
+    test "another user's guesses don't count against this user", %{token: token} do
+      {:ok, _} = Auth.request_enrollment("dave@example.com")
+      for _ <- 1..5, do: Auth.claim_enrollment("dave@example.com", token)
+      assert {:ok, _} = Auth.claim_enrollment("carol@example.com", token)
+    end
+
+    test "two users can hold the same code" do
+      {:ok, user_a} = ReplicantServer.Accounts.get_or_create_user("a@example.com")
+      {:ok, user_b} = ReplicantServer.Accounts.get_or_create_user("b@example.com")
+
+      for user <- [user_a, user_b] do
+        Repo.insert!(%EnrollmentToken{
+          user_id: user.id,
+          token_hash: :crypto.hash(:sha256, user.id <> ":111111") |> Base.encode16(case: :lower),
+          expires_at: DateTime.add(DateTime.utc_now(), 900, :second)
+        })
+      end
+
+      assert {:ok, %{user_id: id_a}} = Auth.claim_enrollment("a@example.com", "111111")
+      assert {:ok, %{user_id: id_b}} = Auth.claim_enrollment("b@example.com", "111111")
+      assert {id_a, id_b} == {user_a.id, user_b.id}
+    end
+
     test "rejects when the email does not match the token's user", %{token: token} do
       assert {:error, :invalid_token} = Auth.claim_enrollment("mallory@example.com", token)
     end
@@ -76,6 +130,55 @@ defmodule ReplicantServer.AuthTest do
       assert {:ok, creds} = Auth.claim_enrollment("claimid@example.com", token)
       assert creds.user_id == user.id
     end
+  end
+
+  describe "consume_enrollment/2" do
+    setup do
+      {:ok, token} = Auth.request_enrollment("erin@example.com")
+      %{token: token}
+    end
+
+    test "returns the user and mints no credential", %{token: token} do
+      assert {:ok, user} = Auth.consume_enrollment("erin@example.com", token)
+      assert user.email == "erin@example.com"
+      assert Repo.aggregate(ApiCredential, :count) == 0
+      assert Repo.one(EnrollmentToken).used_at != nil
+    end
+
+    test "is single-use", %{token: token} do
+      {:ok, _} = Auth.consume_enrollment("erin@example.com", token)
+      assert {:error, :invalid_token} = Auth.consume_enrollment("erin@example.com", token)
+    end
+
+    test "rejects an expired code", %{token: token} do
+      Repo.update_all(EnrollmentToken,
+        set: [expires_at: DateTime.add(DateTime.utc_now(), -60, :second)]
+      )
+
+      assert {:error, :expired} = Auth.consume_enrollment("erin@example.com", token)
+    end
+
+    test "an expired code for another email is invalid, not expired", %{token: token} do
+      {:ok, _} = Auth.request_enrollment("frank@example.com")
+
+      Repo.update_all(EnrollmentToken,
+        set: [expires_at: DateTime.add(DateTime.utc_now(), -60, :second)]
+      )
+
+      assert {:error, :invalid_token} = Auth.consume_enrollment("frank@example.com", token)
+    end
+
+    test "shares the attempt cap with claim_enrollment", %{token: token} do
+      for _ <- 1..5, do: Auth.claim_enrollment("erin@example.com", wrong(token))
+      assert {:error, :invalid_token} = Auth.consume_enrollment("erin@example.com", token)
+    end
+  end
+
+  # A 6-digit code different from every code given.
+  defp wrong(code, other \\ nil) do
+    Stream.iterate(0, &(&1 + 1))
+    |> Stream.map(&(&1 |> Integer.to_string() |> String.pad_leading(6, "0")))
+    |> Enum.find(&(&1 not in [code, other]))
   end
 
   describe "HMAC signature" do
