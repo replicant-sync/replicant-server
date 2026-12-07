@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.4
+
+### Changed
+
+- Enrollment codes are hashed with HMAC-SHA256, keyed by `config :replicant_server, :enrollment_code_secret`. A copy of the database alone no longer reveals live codes. A host app must set the key; the library raises when it mints or checks a code without one. Codes issued by 0.5.3 stop working.
+
 ## 0.5.3
 
 ### Changed
