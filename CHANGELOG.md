@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.6.1
 
-Forward-ports 0.5.3 and 0.5.4.
+Forward-ports 0.5.3 and 0.5.4. Codes issued by 0.6.0 stop working.
 
 ### Changed
 
